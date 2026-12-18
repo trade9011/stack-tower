@@ -1,0 +1,11 @@
+# Secrets - never commit
+.env
+.env.*
+*.key
+*.pem
+secrets/
+
+# Dependencies / OS cruft
+node_modules/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>STACK — 스택 타워</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-top: #12172b;
+    --bg-bot: #1f2547;
+    --ink: #eef1ff;
+    --ink-dim: #9aa3c7;
+    --accent: #ffd166;
+    --good: #6ee7b7;
+    --bad: #fb7185;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg-top); }
+  body {
+    font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Malgun Gothic", sans-serif;
+    color: var(--ink);
+    -webkit-user-select: none; -moz-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+    pointer-events: none;
+  }
+  .overlay.hidden { display: none; }
+
+  .mute-btn {
+    position: absolute;
+    left: 18px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 6;
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(18, 23, 43, 0.55);
+    color: var(--ink);
+    font-size: 17px; line-height: 1;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  }
+  .mute-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .card {
+    pointer-events: auto;
+    background: rgba(18, 23, 43, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 22px;
+    padding: 34px 40px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    max-width: 340px;
+  }
+  h1 {
+    font-weight: 800;
+    font-size: 44px;
+    letter-spacing: 6px;
+    margin-bottom: 6px;
+  }
+  .sub { color: var(--ink-dim); font-size: 14px; line-height: 1.7; margin-bottom: 22px; }
+  .big-score { font-size: 66px; font-weight: 800; line-height: 1; }
+  .label { color: var(--ink-dim); font-size: 12px; letter-spacing: 3px; text-transform: uppercase; margin-bottom: 4px; }
+  .best { color: var(--accent); font-size: 14px; margin-top: 14px; font-weight: 600; }
+  .hint {
+    margin-top: 22px;
+    display: inline-block;
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 14px;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 999px;
+    padding: 10px 22px;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .hint { animation: none; opacity: .9; } }
+
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: center;
+    padding-top: 28px;
+    pointer-events: none;
+  }
+  #hud .n { font-size: 40px; font-weight: 800; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+  #hud.hidden { display: none; }
+  #combo {
+    position: absolute; top: 74px; left: 0; right: 0;
+    text-align: center;
+    color: var(--good);
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 2px;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<button class="mute-btn" id="muteBtn" type="button" aria-label="소리 켜기/끄기">🔊</button>
+
+<div id="hud" class="hidden">
+  <div class="n" id="hud-score">0</div>
+</div>
+<div id="combo"></div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1>STACK</h1>
+    <div class="sub">좌우로 움직이는 블록을<br>탭 · 클릭 · 스페이스로 떨어뜨려<br>탑을 최대한 높이 쌓으세요.</div>
+    <div class="best" id="menu-best">최고 기록 0층</div>
+    <div class="hint">탭해서 시작</div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="over">
+  <div class="card">
+    <div class="label">최종 높이</div>
+    <div class="big-score" id="over-score">0</div>
+    <div class="best" id="over-best">최고 기록 0층</div>
+    <div class="hint">다시 도전</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+
+  var elMenu = document.getElementById("menu");
+  var elOver = document.getElementById("over");
+  var elHud = document.getElementById("hud");
+  var elHudScore = document.getElementById("hud-score");
+  var elCombo = document.getElementById("combo");
+  var elMenuBest = document.getElementById("menu-best");
+  var elOverScore = document.getElementById("over-score");
+  var elOverBest = document.getElementById("over-best");
+
+  var BEST_KEY = "stack-tower-best";
+  var STATE = { MENU: "menu", PLAYING: "playing", OVER: "over" };
+  var state = STATE.MENU;
+
+  var reduceMotion = false;
+  try {
+    reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch (e) { reduceMotion = false; }
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  // ---- synthesized audio: bouncy chiptune BGM + SFX, no audio files ----
+  var AudioFX = (function () {
+    var ctx = null, master = null;
+    var muted = false;
+    try { muted = localStorage.getItem("stack-tower-muted") === "1"; } catch (e) {}
+
+    function ensureCtx() {
+      if (!ctx) {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          ctx = new AC();
+          master = ctx.createGain();
+          master.gain.value = muted ? 0 : 0.32;
+          var comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -16;
+          comp.knee.value = 22;
+          comp.ratio.value = 4;
+          comp.attack.value = 0.005;
+          comp.release.value = 0.22;
+          master.connect(comp);
+          comp.connect(ctx.destination);
+        } catch (e) { ctx = null; }
+      } else if (ctx.state === "suspended") {
+        ctx.resume();
+      }
+    }
+
+    // one-shot oscillator blip used for SFX
+    function tone(freq, dur, type, opts) {
+      if (!ctx) return;
+      opts = opts || {};
+      var t0 = ctx.currentTime;
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = type || "square";
+      osc.frequency.setValueAtTime(freq, t0);
+      if (opts.slideTo) osc.frequency.exponentialRampToValueAtTime(opts.slideTo, t0 + dur);
+      var peak = opts.volume != null ? opts.volume : 0.4;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(peak, t0 + (opts.attack || 0.008));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    }
+
+    function noiseBurst(dur, opts) {
+      if (!ctx) return;
+      opts = opts || {};
+      var t0 = ctx.currentTime;
+      var size = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      var buffer = ctx.createBuffer(1, size, ctx.sampleRate);
+      var data = buffer.getChannelData(0);
+      for (var i = 0; i < size; i++) { data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / size, 2); }
+      var src = ctx.createBufferSource();
+      src.buffer = buffer;
+      var filter = ctx.createBiquadFilter();
+      filter.type = opts.type || "lowpass";
+      filter.frequency.setValueAtTime(opts.freq || 1200, t0);
+      var gain = ctx.createGain();
+      gain.gain.setValueAtTime(opts.volume || 0.5, t0);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(filter); filter.connect(gain); gain.connect(master);
+      src.start(t0);
+    }
+
+    // ---- procedural chiptune BGM (square-wave lead/bass, noise drums) ----
+    var musicBus = null, musicLP = null;
+    var musicPlaying = false, musicTimer = null, musicIntensity = 1;
+    var pageHidden = false;
+    var nextStepTime = 0, currentStep = 0;
+    var BPM = 128, STEPS_PER_BAR = 16;
+    var secondsPerStep = (60 / BPM) / 4;   // 16th notes
+    var SCHEDULE_AHEAD = 0.16;
+
+    // C - G - Am - F : a bright, bouncy pop loop
+    var CHORDS = [
+      { bass: 130.81, triad: [261.63, 329.63, 392.00],
+        motif: [523.25, 659.25, 784.00, 659.25, 523.25, 587.33, 659.25, 784.00] },
+      { bass: 98.00,  triad: [196.00, 246.94, 293.66],
+        motif: [493.88, 587.33, 784.00, 587.33, 493.88, 587.33, 493.88, 392.00] },
+      { bass: 110.00, triad: [220.00, 261.63, 329.63],
+        motif: [523.25, 659.25, 523.25, 440.00, 523.25, 659.25, 880.00, 659.25] },
+      { bass: 87.31,  triad: [261.63, 349.23, 440.00],
+        motif: [440.00, 523.25, 698.46, 523.25, 440.00, 523.25, 440.00, 349.23] }
+    ];
+
+    function ensureMusicFX() {
+      if (!ctx || musicBus) return;
+      musicBus = ctx.createGain();
+      musicBus.gain.value = 0.0001;
+      musicLP = ctx.createBiquadFilter();
+      musicLP.type = "lowpass";
+      musicLP.frequency.value = 5200;   // tame the square-wave buzz
+      musicBus.connect(musicLP);
+      musicLP.connect(master);
+    }
+
+    function blipVoice(freq, time, dur, type, peak, target) {
+      var osc = ctx.createOscillator();
+      var g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, time);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(peak, time + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      osc.connect(g);
+      g.connect(target || musicBus);
+      osc.start(time);
+      osc.stop(time + dur + 0.02);
+    }
+
+    function kick(time, peak) {
+      var osc = ctx.createOscillator();
+      var g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(150, time);
+      osc.frequency.exponentialRampToValueAtTime(48, time + 0.12);
+      g.gain.setValueAtTime(peak, time);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.18);
+      osc.connect(g); g.connect(musicBus);
+      osc.start(time); osc.stop(time + 0.2);
+    }
+
+    function noiseHit(time, dur, freq, peak, hp) {
+      var size = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      var buffer = ctx.createBuffer(1, size, ctx.sampleRate);
+      var data = buffer.getChannelData(0);
+      for (var i = 0; i < size; i++) { data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / size, 1.5); }
+      var src = ctx.createBufferSource();
+      src.buffer = buffer;
+      var f = ctx.createBiquadFilter();
+      f.type = hp ? "highpass" : "bandpass";
+      f.frequency.value = freq;
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(peak, time);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      src.connect(f); f.connect(g); g.connect(musicBus);
+      src.start(time);
+    }
+
+    function musicScheduleStep(step, time) {
+      var bar = Math.floor(step / STEPS_PER_BAR) % CHORDS.length;
+      var s = step % STEPS_PER_BAR;           // 0..15
+      var chord = CHORDS[bar];
+      var tier = musicIntensity;
+      var eighth = s % 2 === 0;               // on an 8th-note grid
+      var beat = s % 4 === 0;                 // on a quarter-note grid
+
+      // bass: oom-pah bounce on every 8th, root / fifth alternating
+      if (eighth) {
+        var bi = (s / 2) % 2;
+        var bf = bi === 0 ? chord.bass : chord.bass * 1.4983; // ~perfect fifth
+        blipVoice(bf, time, 0.13, "square", 0.16, musicBus);
+      }
+
+      // lead melody: one motif note per 8th
+      if (eighth) {
+        var note = chord.motif[(s / 2) % chord.motif.length];
+        blipVoice(note, time, tier >= 2 ? 0.16 : 0.13, "square", tier === 0 ? 0.06 : 0.1);
+      }
+
+      // off-beat chord stabs for the skip feel
+      if (tier >= 1 && (s === 2 || s === 6 || s === 10 || s === 14)) {
+        for (var k = 0; k < chord.triad.length; k++) {
+          blipVoice(chord.triad[k], time, 0.09, "square", 0.045);
+        }
+      }
+
+      // fast arpeggio shimmer
+      if (tier >= 2) {
+        blipVoice(chord.triad[s % 3] * 2, time, 0.07, "triangle", 0.04);
+      }
+
+      // drums
+      if (beat && (s === 0 || s === 8 || tier >= 1)) kick(time, 0.5);
+      if (tier >= 1 && (s === 4 || s === 12)) noiseHit(time, 0.16, 1400, tier >= 2 ? 0.28 : 0.18, false);
+      if (tier >= 1 && eighth) noiseHit(time, 0.03, 8000, 0.05, true);
+      if (tier >= 3 && !eighth) noiseHit(time, 0.02, 9000, 0.03, true);
+    }
+
+    function musicSchedulerTick() {
+      if (!ctx || pageHidden) return;
+      while (nextStepTime < ctx.currentTime + SCHEDULE_AHEAD) {
+        musicScheduleStep(currentStep, nextStepTime);
+        nextStepTime += secondsPerStep;
+        currentStep++;
+      }
+    }
+
+    function musicStart() {
+      ensureCtx();
+      if (!ctx || musicPlaying) return;
+      ensureMusicFX();
+      musicPlaying = true;
+      currentStep = 0;
+      nextStepTime = ctx.currentTime + 0.08;
+      musicBus.gain.cancelScheduledValues(ctx.currentTime);
+      musicBus.gain.setValueAtTime(0.0001, ctx.currentTime);
+      musicBus.gain.linearRampToValueAtTime(0.6, ctx.currentTime + 1.2);
+      musicTimer = setInterval(musicSchedulerTick, 25);
+    }
+
+    function musicStop() {
+      if (!musicPlaying) return;
+      musicPlaying = false;
+      clearInterval(musicTimer);
+      musicTimer = null;
+      if (musicBus && ctx) {
+        musicBus.gain.cancelScheduledValues(ctx.currentTime);
+        musicBus.gain.setValueAtTime(musicBus.gain.value, ctx.currentTime);
+        musicBus.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.6);
+      }
+    }
+
+    function musicSetIntensity(tier) { musicIntensity = clamp(tier | 0, 0, 3); }
+
+    // pause all audio while the tab/window is hidden or unfocused, resume on return
+    function setHidden(hidden) {
+      pageHidden = !!hidden;
+      if (!ctx) return;
+      if (pageHidden) {
+        if (ctx.state === "running" && ctx.suspend) ctx.suspend();
+      } else {
+        // resync the scheduler so we don't dump a burst of past-due notes
+        if (musicPlaying && nextStepTime < ctx.currentTime) {
+          nextStepTime = ctx.currentTime + 0.05;
+        }
+        if (ctx.state === "suspended" && !muted && ctx.resume) ctx.resume();
+      }
+    }
+    function syncHidden() {
+      var hidden = (typeof document !== "undefined" && document.hidden) ||
+                   (typeof document !== "undefined" && document.hasFocus && !document.hasFocus());
+      setHidden(hidden);
+    }
+    try {
+      document.addEventListener("visibilitychange", syncHidden);
+      window.addEventListener("blur", function () { setHidden(true); });
+      window.addEventListener("focus", syncHidden);
+      window.addEventListener("pageshow", syncHidden);
+      window.addEventListener("pagehide", function () { setHidden(true); });
+    } catch (e) {}
+
+    return {
+      unlock: ensureCtx,
+      music: { start: musicStart, stop: musicStop, setIntensity: musicSetIntensity },
+      place: function (combo) {
+        ensureCtx();
+        var f = 200 + Math.min(combo, 8) * 24;
+        tone(f, 0.09, "square", { volume: 0.22, slideTo: f * 0.7 });
+        noiseBurst(0.05, { freq: 2600, volume: 0.12, type: "bandpass" });
+      },
+      perfect: function (combo) {
+        ensureCtx();
+        var steps = [659.25, 880.00, 1174.66];
+        for (var i = 0; i < steps.length; i++) {
+          (function (n, d) { setTimeout(function () { tone(n, 0.14, "triangle", { volume: 0.34 }); }, d); })(steps[i], i * 55);
+        }
+        if (combo >= 4) setTimeout(function () { tone(1567.98, 0.18, "triangle", { volume: 0.3 }); }, 165);
+      },
+      slice: function () {
+        ensureCtx();
+        noiseBurst(0.13, { freq: 1500, volume: 0.3, type: "bandpass" });
+      },
+      over: function () {
+        ensureCtx();
+        noiseBurst(0.4, { freq: 700, volume: 0.5 });
+        tone(180, 0.5, "sawtooth", { volume: 0.32, slideTo: 46 });
+      },
+      record: function () {
+        ensureCtx();
+        [523.25, 659.25, 784.00, 1046.50].forEach(function (f, i) {
+          setTimeout(function () { tone(f, 0.16, "triangle", { volume: 0.32 }); }, i * 95);
+        });
+      },
+      toggleMute: function () {
+        muted = !muted;
+        try { localStorage.setItem("stack-tower-muted", muted ? "1" : "0"); } catch (e) {}
+        if (master) master.gain.value = muted ? 0 : 0.32;
+        if (!muted && ctx && ctx.state === "suspended" && !pageHidden && ctx.resume) ctx.resume();
+        return muted;
+      },
+      isMuted: function () { return muted; }
+    };
+  })();
+
+  // ---- viewport ----
+  var W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // ---- game constants ----
+  var BLOCK_H = 30;          // block height in px
+  var BASE_W = 240;          // starting block width
+  var MIN_W = 8;             // lose if trimmed narrower than this
+  var PERFECT_EPS = 4;       // px tolerance for a perfect drop
+  var PERFECT_REGROW = 14;   // width returned on a perfect drop
+  var SPEED_BASE = 150;      // px/s horizontal travel
+  var SPEED_STEP = 7;        // added per floor
+
+  // ---- game state ----
+  var blocks = [];           // placed blocks: {x, w, y, hue}  y = px above ground (bottom of block)
+  var mover = null;          // current sliding block
+  var debris = [];           // trimmed falling pieces
+  var sparks = [];           // perfect-drop particles
+  var score = 0;
+  var combo = 0;
+  var cam = 0;               // camera vertical offset (world px), lerped
+  var camTarget = 0;
+  var shake = 0;
+  var baseHue = 0;
+  var flash = 0;             // white flash alpha on perfect
+
+  function bestScore() {
+    try {
+      var v = parseInt(localStorage.getItem(BEST_KEY), 10);
+      return isNaN(v) ? 0 : v;
+    } catch (e) { return 0; }
+  }
+  function saveBest(v) {
+    try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) {}
+  }
+
+  function towerTopY() {
+    // world y (px above ground) of the top surface of the stack
+    if (!blocks.length) return 0;
+    var top = blocks[blocks.length - 1];
+    return top.y + BLOCK_H;
+  }
+
+  function groundY() {
+    // screen y where ground sits (with a comfortable margin at the bottom)
+    return H - 90;
+  }
+
+  function worldToScreenY(wy) {
+    // wy = px above ground; larger wy is higher up (smaller screen y)
+    return groundY() - wy + cam;
+  }
+
+  function spawnMover() {
+    var topY = towerTopY();
+    var prev = blocks[blocks.length - 1];
+    var w = prev ? prev.w : BASE_W;
+    var speed = SPEED_BASE + SPEED_STEP * blocks.length;
+    var fromLeft = blocks.length % 2 === 0;
+    var centerX = W / 2;
+    var margin = Math.min(centerX - 30, 300);
+    var lo = centerX - margin;                 // leftmost the block's left edge may reach
+    var hi = centerX + margin - w;             // rightmost the block's left edge may reach
+    if (hi < lo) hi = lo;
+    mover = {
+      x: fromLeft ? lo : hi,                   // start already inside the playfield
+      w: w,
+      y: topY,
+      hue: (baseHue + blocks.length * 8) % 360,
+      dir: fromLeft ? 1 : -1,
+      speed: speed,
+      lo: lo,
+      hi: hi
+    };
+  }
+
+  function startGame() {
+    blocks.length = 0;
+    debris.length = 0;
+    sparks.length = 0;
+    score = 0;
+    combo = 0;
+    cam = 0;
+    camTarget = 0;
+    shake = 0;
+    flash = 0;
+    baseHue = Math.floor(Math.random() * 360);
+
+    // foundation block, centered
+    blocks.push({ x: W / 2 - BASE_W / 2, w: BASE_W, y: 0, hue: baseHue });
+    spawnMover();
+
+    state = STATE.PLAYING;
+    elMenu.classList.add("hidden");
+    elOver.classList.add("hidden");
+    elHud.classList.remove("hidden");
+    updateHud();
+
+    AudioFX.music.start();
+    AudioFX.music.setIntensity(1);
+  }
+
+  function endGame() {
+    state = STATE.OVER;
+    var best = bestScore();
+    var isRecord = score > best;
+    if (isRecord) { best = score; saveBest(best); }
+    elOverScore.textContent = score;
+    elOverBest.textContent = "최고 기록 " + best + "층";
+    elHud.classList.add("hidden");
+    elOver.classList.remove("hidden");
+    elCombo.style.opacity = 0;
+    if (!reduceMotion) shake = Math.min(shake + 16, 22);
+
+    AudioFX.music.setIntensity(1);
+    AudioFX.over();
+    if (isRecord && score > 0) setTimeout(function () { AudioFX.record(); }, 480);
+  }
+
+  function updateHud() {
+    elHudScore.textContent = score;
+  }
+
+  function showCombo() {
+    if (combo >= 2) {
+      elCombo.textContent = "PERFECT ×" + combo;
+      elCombo.style.opacity = 1;
+    } else {
+      elCombo.style.opacity = 0;
+    }
+  }
+
+  // ---- drop logic ----
+  function drop() {
+    if (!mover) return;
+    var prev = blocks[blocks.length - 1];
+
+    var moverLeft = mover.x;
+    var moverRight = mover.x + mover.w;
+    var prevLeft = prev.x;
+    var prevRight = prev.x + prev.w;
+
+    var overlapLeft = Math.max(moverLeft, prevLeft);
+    var overlapRight = Math.min(moverRight, prevRight);
+    var overlap = overlapRight - overlapLeft;
+
+    if (overlap <= MIN_W) {
+      // total miss — whole block tumbles off
+      debris.push({
+        x: mover.x, y: mover.y, w: mover.w, h: BLOCK_H,
+        vx: mover.dir * 60, vy: 40, vr: mover.dir * 4, r: 0, hue: mover.hue
+      });
+      mover = null;
+      endGame();
+      return;
+    }
+
+    var dx = (moverLeft + mover.w / 2) - (prevLeft + prev.w / 2);
+    var perfect = Math.abs(dx) <= PERFECT_EPS;
+
+    var newX, newW;
+    if (perfect) {
+      // snap to prev, regrow a little (capped at base width)
+      newW = Math.min(prev.w + PERFECT_REGROW, BASE_W);
+      newX = prevLeft - (newW - prev.w) / 2;
+      combo++;
+      flash = reduceMotion ? 0 : 0.5;
+      spawnSparks(prevLeft + prev.w / 2, mover.y);
+      if (!reduceMotion) shake = Math.min(shake + 5, 10);
+      AudioFX.perfect(combo);
+    } else {
+      newW = overlap;
+      newX = overlapLeft;
+      combo = 0;
+      // trimmed slice(s) become debris
+      if (moverLeft < prevLeft) {
+        var lw = prevLeft - moverLeft;
+        debris.push({ x: moverLeft, y: mover.y, w: lw, h: BLOCK_H, vx: -50, vy: 30, vr: -3, r: 0, hue: mover.hue });
+      }
+      if (moverRight > prevRight) {
+        var rw = moverRight - prevRight;
+        debris.push({ x: prevRight, y: mover.y, w: rw, h: BLOCK_H, vx: 50, vy: 30, vr: 3, r: 0, hue: mover.hue });
+      }
+      if (!reduceMotion) shake = Math.min(shake + 3, 8);
+      AudioFX.place(combo);
+      AudioFX.slice();
+    }
+
+    blocks.push({ x: newX, w: newW, y: mover.y, hue: mover.hue });
+    score++;
+    updateHud();
+    showCombo();
+    AudioFX.music.setIntensity(1 + clamp(Math.floor(score / 7), 0, 2));
+
+    // camera follows the tower once it climbs past mid-screen
+    var topScreenY = worldToScreenY(towerTopY());
+    if (topScreenY < H * 0.42) {
+      camTarget += (H * 0.42 - topScreenY);
+    }
+
+    if (newW < MIN_W) { mover = null; endGame(); return; }
+
+    spawnMover();
+  }
+
+  function spawnSparks(cx, wy) {
+    if (reduceMotion) return;
+    var n = 14;
+    for (var i = 0; i < n; i++) {
+      var a = (Math.PI * 2 * i) / n + Math.random() * 0.4;
+      var sp = 60 + Math.random() * 120;
+      sparks.push({
+        x: cx, y: wy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp * 0.6 - 20,
+        life: 1, max: 0.5 + Math.random() * 0.4
+      });
+    }
+  }
+
+  // ---- update ----
+  function update(dt) {
+    // camera easing
+    cam += (camTarget - cam) * Math.min(1, dt * 6);
+
+    if (shake > 0) {
+      shake -= dt * 40;
+      if (shake < 0) shake = 0;
+    }
+    if (flash > 0) {
+      flash -= dt * 2.2;
+      if (flash < 0) flash = 0;
+    }
+
+    if (state === STATE.PLAYING && mover) {
+      mover.x += mover.dir * mover.speed * dt;
+      if (mover.x > mover.hi) { mover.x = mover.hi; mover.dir = -1; }
+      if (mover.x < mover.lo) { mover.x = mover.lo; mover.dir = 1; }
+    }
+
+    // debris physics (world y = height above ground, so gravity lowers y)
+    for (var i = debris.length - 1; i >= 0; i--) {
+      var d = debris[i];
+      d.vy += 900 * dt;
+      d.y -= d.vy * dt;
+      d.x += d.vx * dt;
+      d.r += d.vr * dt;
+      d.vx *= (1 - 0.6 * dt);
+      if (worldToScreenY(d.y) > H + 160) debris.splice(i, 1);
+    }
+
+    // sparks
+    for (var j = sparks.length - 1; j >= 0; j--) {
+      var s = sparks[j];
+      s.life -= dt / s.max;
+      s.vy += 400 * dt;
+      s.x += s.vx * dt;
+      s.y -= s.vy * dt;
+      if (s.life <= 0) sparks.splice(j, 1);
+    }
+  }
+
+  // ---- render ----
+  function drawBlock(x, wy, w, hue, rot) {
+    var sy = worldToScreenY(wy);
+    ctx.save();
+    if (rot) {
+      ctx.translate(x + w / 2, sy - BLOCK_H / 2);
+      ctx.rotate(rot);
+      ctx.translate(-(x + w / 2), -(sy - BLOCK_H / 2));
+    }
+    var top = "hsl(" + hue + ",62%,64%)";
+    var bot = "hsl(" + hue + ",58%,50%)";
+    var g = ctx.createLinearGradient(0, sy - BLOCK_H, 0, sy);
+    g.addColorStop(0, top);
+    g.addColorStop(1, bot);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, sy - BLOCK_H, w, BLOCK_H);
+    // top highlight
+    ctx.fillStyle = "hsla(" + hue + ",70%,80%,0.5)";
+    ctx.fillRect(x, sy - BLOCK_H, w, 3);
+    // left edge shade
+    ctx.fillStyle = "hsla(" + hue + ",40%,20%,0.25)";
+    ctx.fillRect(x, sy - BLOCK_H, 3, BLOCK_H);
+    ctx.restore();
+  }
+
+  function render() {
+    var ox = 0, oy = 0;
+    if (shake > 0) {
+      ox = (Math.random() * 2 - 1) * shake;
+      oy = (Math.random() * 2 - 1) * shake;
+    }
+
+    // background
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    var hueShift = (cam * 0.05) % 360;
+    bg.addColorStop(0, "hsl(" + (226 + Math.sin(hueShift * 0.03) * 12) + ",42%,13%)");
+    bg.addColorStop(1, "hsl(" + (232 + Math.sin(hueShift * 0.02) * 10) + ",38%,22%)");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // ground line
+    var gy = worldToScreenY(0);
+    if (gy < H + 40) {
+      ctx.strokeStyle = "rgba(255,255,255,0.10)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+      ctx.stroke();
+    }
+
+    // placed blocks (skip ones far off-screen)
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      var sy = worldToScreenY(b.y + BLOCK_H);
+      if (sy < -BLOCK_H * 2 || sy > H + BLOCK_H * 2) continue;
+      drawBlock(b.x, b.y + BLOCK_H, b.w, b.hue, 0);
+    }
+
+    // debris
+    for (var d = 0; d < debris.length; d++) {
+      var dd = debris[d];
+      drawBlock(dd.x, dd.y + BLOCK_H, dd.w, dd.hue, dd.r);
+    }
+
+    // moving block
+    if (state === STATE.PLAYING && mover) {
+      drawBlock(mover.x, mover.y + BLOCK_H, mover.w, mover.hue, 0);
+      // guide line down to the stack
+      var mx = mover.x + mover.w / 2;
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mx, worldToScreenY(mover.y + BLOCK_H));
+      ctx.lineTo(mx, worldToScreenY(mover.y));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // sparks
+    for (var s = 0; s < sparks.length; s++) {
+      var sp = sparks[s];
+      ctx.globalAlpha = Math.max(0, sp.life);
+      ctx.fillStyle = "#ffd166";
+      var ssy = worldToScreenY(sp.y);
+      ctx.fillRect(sp.x - 2, ssy - 2, 4, 4);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+
+    // perfect flash
+    if (flash > 0) {
+      ctx.fillStyle = "rgba(255,255,255," + (flash * 0.5) + ")";
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ---- loop ----
+  var last = 0;
+  function frame(now) {
+    if (!last) last = now;
+    var dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.05) dt = 0.05;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---- input ----
+  var pressLock = 0; // ms timestamp; ignore presses until then (debounces state changes)
+  function press() {
+    var t = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (t < pressLock) return;
+    AudioFX.unlock();
+
+    if (state === STATE.MENU) { startGame(); pressLock = t + 260; return; }
+    if (state === STATE.OVER) {
+      elOver.classList.add("hidden");
+      elMenu.classList.remove("hidden");
+      elMenuBest.textContent = "최고 기록 " + bestScore() + "층";
+      state = STATE.MENU;
+      pressLock = t + 260;
+      return;
+    }
+    if (state === STATE.PLAYING) drop();
+  }
+
+  // single pointer handler on the window so one tap == one action
+  window.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    press();
+  });
+  window.addEventListener("keydown", function (e) {
+    if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowUp" || e.code === "ArrowDown") {
+      e.preventDefault();
+      press();
+    }
+  });
+
+  // ---- mute button ----
+  var muteBtn = document.getElementById("muteBtn");
+  function refreshMuteIcon() { muteBtn.textContent = AudioFX.isMuted() ? "🔇" : "🔊"; }
+  refreshMuteIcon();
+  muteBtn.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    e.stopPropagation();          // don't let the window handler treat this as a game tap
+    AudioFX.unlock();
+    AudioFX.toggleMute();
+    refreshMuteIcon();
+  });
+
+  // ---- boot ----
+  elMenuBest.textContent = "최고 기록 " + bestScore() + "층";
+})();
+</script>
+</body>
+</html>
