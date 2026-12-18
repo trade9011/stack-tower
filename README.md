@@ -6,7 +6,7 @@
 
 ## 플레이
 
-[`stack-tower.html`](stack-tower.html)을 브라우저로 열면 바로 실행됩니다. 빌드나 서버가 필요 없는 단일 HTML 파일입니다.
+**https://trade9011.github.io/stack-tower/** 에서 바로 플레이할 수 있습니다. 로컬에서는 [`index.html`](index.html)을 브라우저로 열면 됩니다. 빌드나 서버가 필요 없는 단일 HTML 파일입니다.
 
 - 조작: 화면 클릭/탭, `Space`, `Enter`, `↑`, `↓`
 - 좌측 하단 버튼으로 음소거 (설정은 브라우저에 저장)
@@ -17,7 +17,7 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| `stack-tower.html` | 게임 본체 (HTML/CSS/JS 한 파일) |
+| `index.html` | 게임 본체 (HTML/CSS/JS 한 파일) |
 | `assets/` | 썸네일(PNG 500×500, SVG), 홍보 영상(MP4 1080×1920, 16초) |
 | `promo/` | 홍보 영상을 만든 [Remotion](https://www.remotion.dev) 프로젝트 |
 
